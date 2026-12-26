@@ -2,6 +2,7 @@ import { FirebaseApp, initializeApp } from 'firebase/app';
 import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { FirebaseStorage, getStorage } from 'firebase/storage';
+import firebaseAppletConfig from '../firebase-applet-config.json';
 
 declare const __APPLET_FIRESTORE_DATABASE_ID__: string | undefined;
 declare const __APPLET_PROJECT_ID__: string | undefined;
@@ -14,7 +15,19 @@ const rawDatabaseEnv = String(
 
 const isRtdbUrl = /^https?:\/\//i.test(rawDatabaseEnv) || rawDatabaseEnv.includes('firebaseio.com');
 
+const fallbackConfig = firebaseAppletConfig as {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  firestoreDatabaseId?: string;
+};
+
 const projectIdFromEnv = String(import.meta.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+const resolvedProjectId = projectIdFromEnv || String(fallbackConfig.projectId || '').trim();
+
 const appletDbId =
   typeof __APPLET_FIRESTORE_DATABASE_ID__ === 'string'
     ? __APPLET_FIRESTORE_DATABASE_ID__.trim()
@@ -25,17 +38,28 @@ const appletProjectId =
 const resolvedFirestoreDatabaseId =
   rawDatabaseEnv && !isRtdbUrl
     ? rawDatabaseEnv
-    : appletDbId && (!appletProjectId || appletProjectId === projectIdFromEnv)
-    ? appletDbId
-    : '(default)';
+    : String(fallbackConfig.firestoreDatabaseId || '').trim() ||
+      (appletDbId && (!appletProjectId || appletProjectId === resolvedProjectId)
+        ? appletDbId
+        : '(default)');
 
 const firebaseEnvConfig = {
-  apiKey: String(import.meta.env.VITE_FIREBASE_API_KEY || '').trim(),
-  authDomain: String(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '').trim(),
-  projectId: projectIdFromEnv,
-  storageBucket: String(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '').trim(),
-  messagingSenderId: String(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim(),
-  appId: String(import.meta.env.VITE_FIREBASE_APP_ID || '').trim(),
+  apiKey:
+    String(import.meta.env.VITE_FIREBASE_API_KEY || '').trim() ||
+    String(fallbackConfig.apiKey || '').trim(),
+  authDomain:
+    String(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '').trim() ||
+    String(fallbackConfig.authDomain || '').trim(),
+  projectId: resolvedProjectId,
+  storageBucket:
+    String(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '').trim() ||
+    String(fallbackConfig.storageBucket || '').trim(),
+  messagingSenderId:
+    String(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim() ||
+    String(fallbackConfig.messagingSenderId || '').trim(),
+  appId:
+    String(import.meta.env.VITE_FIREBASE_APP_ID || '').trim() ||
+    String(fallbackConfig.appId || '').trim(),
   databaseURL: isRtdbUrl ? rawDatabaseEnv : '',
   firestoreDatabaseId: resolvedFirestoreDatabaseId,
 };
@@ -118,7 +142,9 @@ export function getAdminFirebaseEnvEntries(isAdminAuthorized: boolean): AdminFir
   if (!isAdminAuthorized) {
     return [];
   }
-  const dbIdValue = String(import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim();
+  const dbIdValue =
+    String(import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim() ||
+    firebaseEnvConfig.firestoreDatabaseId;
   return [
     {
       key: 'VITE_FIREBASE_API_KEY',
