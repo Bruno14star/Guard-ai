@@ -80,17 +80,13 @@ if (isFirebaseConfigured) {
   storageInstance = getStorage(appInstance);
   googleProviderInstance = new GoogleAuthProvider();
 } else {
-  console.error(
-    `Guard AI halted: missing required Firebase environment variables: ${missingFirebaseEnvVars.join(', ')}`
-  );
+  console.error('Guard AI halted: Firebase configuration is incomplete.');
 }
 
 function unconfiguredErrorProxy<T extends object>(serviceName: string): T {
   return new Proxy({} as T, {
     get() {
-      throw new Error(
-        `Firebase ${serviceName} cannot be used because required environment variables are missing: ${missingFirebaseEnvVars.join(', ')}`
-      );
+      throw new Error(`Firebase ${serviceName} is unavailable until configured by an administrator.`);
     },
   });
 }
@@ -103,6 +99,71 @@ export const googleProvider: GoogleAuthProvider =
   googleProviderInstance ?? unconfiguredErrorProxy<GoogleAuthProvider>('GoogleAuthProvider');
 
 export const ADMIN_EMAILS = ['admin@guardai.ng', 'abrahamuwe77@gmail.com'];
+
+export interface AdminFirebaseEnvEntry {
+  key:
+    | 'VITE_FIREBASE_API_KEY'
+    | 'VITE_FIREBASE_AUTH_DOMAIN'
+    | 'VITE_FIREBASE_PROJECT_ID'
+    | 'VITE_FIREBASE_STORAGE_BUCKET'
+    | 'VITE_FIREBASE_MESSAGING_SENDER_ID'
+    | 'VITE_FIREBASE_APP_ID'
+    | 'VITE_FIREBASE_DATABASE_ID';
+  label: string;
+  value: string;
+  configured: boolean;
+}
+
+export function getAdminFirebaseEnvEntries(isAdminAuthorized: boolean): AdminFirebaseEnvEntry[] {
+  if (!isAdminAuthorized) {
+    return [];
+  }
+  const dbIdValue = String(import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim();
+  return [
+    {
+      key: 'VITE_FIREBASE_API_KEY',
+      label: 'API Key',
+      value: firebaseEnvConfig.apiKey,
+      configured: Boolean(firebaseEnvConfig.apiKey),
+    },
+    {
+      key: 'VITE_FIREBASE_AUTH_DOMAIN',
+      label: 'Auth Domain',
+      value: firebaseEnvConfig.authDomain,
+      configured: Boolean(firebaseEnvConfig.authDomain),
+    },
+    {
+      key: 'VITE_FIREBASE_PROJECT_ID',
+      label: 'Project ID',
+      value: firebaseEnvConfig.projectId,
+      configured: Boolean(firebaseEnvConfig.projectId),
+    },
+    {
+      key: 'VITE_FIREBASE_STORAGE_BUCKET',
+      label: 'Storage Bucket',
+      value: firebaseEnvConfig.storageBucket,
+      configured: Boolean(firebaseEnvConfig.storageBucket),
+    },
+    {
+      key: 'VITE_FIREBASE_MESSAGING_SENDER_ID',
+      label: 'Messaging Sender ID',
+      value: firebaseEnvConfig.messagingSenderId,
+      configured: Boolean(firebaseEnvConfig.messagingSenderId),
+    },
+    {
+      key: 'VITE_FIREBASE_APP_ID',
+      label: 'App ID',
+      value: firebaseEnvConfig.appId,
+      configured: Boolean(firebaseEnvConfig.appId),
+    },
+    {
+      key: 'VITE_FIREBASE_DATABASE_ID',
+      label: 'Database ID',
+      value: dbIdValue,
+      configured: Boolean(dbIdValue),
+    },
+  ];
+}
 
 export enum OperationType {
   CREATE = 'create',

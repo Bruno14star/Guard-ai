@@ -39,8 +39,19 @@ import {
   EyeOff,
   RefreshCw,
   Crown,
+  KeyRound,
+  Copy,
+  Check,
+  Lock,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  ADMIN_EMAILS,
+  auth,
+  db,
+  getAdminFirebaseEnvEntries,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
 import {
   IncidentReport,
   LeaderboardHistoryDoc,
@@ -103,8 +114,26 @@ export const AdminTab: React.FC<AdminTabProps> = ({ adminUser }) => {
   const adminPhoto = adminUser.profilePicUrl || adminUser.photoURL || '';
   const globalProfile = useGlobalUserProfile(adminUser.fullName, adminPhoto);
   const [subSection, setSubSection] = useState<
-    'reports' | 'top10' | 'police' | 'payments' | 'overview' | 'leaderboard' | 'audit' | 'broadcast'
+    | 'reports'
+    | 'top10'
+    | 'police'
+    | 'payments'
+    | 'overview'
+    | 'leaderboard'
+    | 'audit'
+    | 'broadcast'
+    | 'firebase_keys'
   >('reports');
+  const [copiedEnvKey, setCopiedEnvKey] = useState<string | null>(null);
+  const [hasAdminDoc, setHasAdminDoc] = useState(false);
+
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    getDoc(doc(db, 'admins', uid))
+      .then((snap) => setHasAdminDoc(snap.exists()))
+      .catch(() => setHasAdminDoc(false));
+  }, []);
 
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [liveCoords, setLiveCoords] = useState<Record<string, LiveUserCoord>>({});
@@ -1142,6 +1171,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({ adminUser }) => {
     return !t || nowMs - t > 24 * 60 * 60 * 1000;
   });
 
+  const currentAuthUser = auth.currentUser;
+  const authEmail = (currentAuthUser?.email || '').toLowerCase();
+  const isVerifiedAdmin = Boolean(
+    hasAdminDoc ||
+      adminUser.role === 'admin' ||
+      (currentAuthUser?.emailVerified && ADMIN_EMAILS.includes(authEmail))
+  );
+  const adminFirebaseKeys = isVerifiedAdmin ? getAdminFirebaseEnvEntries(true) : [];
+
+  if (!isVerifiedAdmin) {
+    return null;
+  }
+
   return (
     <div className="flex flex-col min-h-full">
       <div className="flex-1 px-4 py-4 space-y-4 max-w-3xl mx-auto w-full">
@@ -1194,6 +1236,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({ adminUser }) => {
             { id: 'leaderboard', label: 'Anti-Cheat', icon: Flag },
             { id: 'audit', label: `Audit (${flaggedReportersCount})`, icon: ShieldAlert },
             { id: 'broadcast', label: 'Tips & Biz', icon: Sparkles },
+            { id: 'firebase_keys', label: 'Firebase Keys', icon: KeyRound },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -2248,6 +2291,86 @@ export const AdminTab: React.FC<AdminTabProps> = ({ adminUser }) => {
                   >
                     Approve
                   </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 7. ADMIN-ONLY FIREBASE ENVIRONMENT KEYS (CLEAR TEXT, READ-ONLY) */}
+        {subSection === 'firebase_keys' && isVerifiedAdmin && (
+          <div className="space-y-4">
+            <div className="bg-[#0C1626] border border-[#2E9BFF]/40 rounded-2xl p-4 space-y-2.5">
+              <div className="space-y-1">
+                <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-[#00E67A]" />
+                  <span>Firebase Environment Keys (Admin Only)</span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  All seven Firebase configuration keys are shown clearly below for verified
+                  administrators only and remain hidden from all regular users and public screens.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap text-[11px] font-bold">
+                <span className="px-2.5 py-1 rounded-lg bg-[#00E67A]/15 text-[#00E67A]">
+                  {adminFirebaseKeys.filter((k) => k.configured).length} /{' '}
+                  {adminFirebaseKeys.length} Configured
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#FF2D55]/15 text-[#FF2D55]">
+                  Visible to Admin Only
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {adminFirebaseKeys.map((entry) => (
+                <div
+                  key={entry.key}
+                  className="bg-[#0C1626] border border-slate-800 rounded-2xl p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="min-w-0">
+                      <p className="text-xs font-mono font-extrabold text-[#2E9BFF] break-all">
+                        {entry.key}
+                      </p>
+                      <p className="text-[11px] text-slate-400">{entry.label}</p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold shrink-0 ${
+                        entry.configured
+                          ? 'bg-[#00E67A]/15 text-[#00E67A]'
+                          : 'bg-[#FFC400]/15 text-[#FFC400]'
+                      }`}
+                    >
+                      {entry.configured ? 'Configured' : 'Missing'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 bg-[#050B14] border border-slate-800 rounded-xl px-3 py-2.5">
+                    <code className="flex-1 text-xs font-mono text-white break-all select-all">
+                      {entry.configured ? entry.value : 'Not set in environment'}
+                    </code>
+                    {entry.configured && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(entry.value).catch(() => {});
+                          setCopiedEnvKey(entry.key);
+                          window.setTimeout(() => {
+                            setCopiedEnvKey((curr) => (curr === entry.key ? null : curr));
+                          }, 2000);
+                        }}
+                        className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
+                        aria-label={`Copy ${entry.key}`}
+                      >
+                        {copiedEnvKey === entry.key ? (
+                          <Check className="w-3.5 h-3.5 text-[#00E67A]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
